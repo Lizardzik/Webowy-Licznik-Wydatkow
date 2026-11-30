@@ -128,11 +128,12 @@ body.sidebar-transition-ready .page-wrapper {
     position: absolute;
     top: calc(100% + 10px);
     right: 0;
-    width: 315px;
+    width: 350px;
+    max-width: calc(100vw - 24px);
     border-width: 1px;
     border-style: solid;
-    border-radius: 8px;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    border-radius: 10px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
     padding: 12px;
     z-index: 1060;
     font-size: 0.85rem;
@@ -155,6 +156,7 @@ body.sidebar-transition-ready .page-wrapper {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     border-bottom-width: 1px;
     border-bottom-style: solid;
     padding-bottom: 8px;
@@ -167,13 +169,15 @@ body.sidebar-transition-ready .page-wrapper {
 
     .notification-header .btn {
         font-size: 0.75rem;
-        padding: 3px 8px;
+        padding: 3px 9px;
+        white-space: nowrap;
     }
 
 .notification-content {
-    max-height: 290px;
+    max-height: 300px;
     overflow-y: auto;
     overflow-x: hidden;
+    padding-right: 4px;
 }
 
 .notification-tooltip .notification-item,
@@ -184,9 +188,9 @@ body.sidebar-transition-ready .page-wrapper {
     font-size: 0.82rem !important;
     line-height: 1.35 !important;
     word-break: break-word;
-    padding: 8px 10px !important;
+    padding: 9px 10px !important;
     margin-bottom: 6px !important;
-    border-radius: 6px !important;
+    border-radius: 8px !important;
 }
 
     .notification-tooltip .notification-item:last-child {

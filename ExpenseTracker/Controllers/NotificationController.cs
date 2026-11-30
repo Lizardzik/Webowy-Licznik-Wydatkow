@@ -42,13 +42,81 @@ namespace ExpenseTracker.Controllers
             }
         }
 
+        [HttpGet]
+        public async Task<IActionResult> GetDropdownItems(NotificationType type)
+        {
+            try
+            {
+                if (type == NotificationType.TransactionAdded)
+                {
+                    var items = await _context.Notifications
+                        .AsNoTracking()
+                        .Where(n => !n.IsRead && n.Type == NotificationType.TransactionAdded)
+                        .OrderByDescending(n => n.CreatedAt)
+                        .Take(15)
+                        .Select(n => new
+                        {
+                            id = n.Id,
+                            title = n.Message,
+                            subtitle = string.Empty,
+                            date = n.CreatedAt.ToString("dd.MM HH:mm"),
+                            url = Url.Action("Index", "Notification")
+                        })
+                        .ToListAsync();
+
+                    return Json(new { success = true, items });
+                }
+
+                List<Notification> rawReports = await _context.Notifications
+                    .AsNoTracking()
+                    .Where(n => n.Type == NotificationType.WeeklyReport)
+                    .OrderByDescending(n => n.CreatedAt)
+                    .Take(15)
+                    .ToListAsync();
+
+                var compactReports = rawReports
+                    .Select(report =>
+                    {
+                        string[] parts = (report.Message ?? string.Empty)
+                            .Split(" | ", StringSplitOptions.RemoveEmptyEntries);
+
+                        string periodTitle = parts.Length > 0
+                            ? parts[0].Replace("Raport tygodniowy", "Raport")
+                            : "Raport tygodniowy";
+
+                        string compactSummary = parts.Length >= 4
+                            ? $"{parts[1]} | {parts[2]} | {parts[3]}"
+                            : report.Message ?? string.Empty;
+
+                        return new
+                        {
+                            id = report.Id,
+                            title = periodTitle,
+                            subtitle = compactSummary,
+                            date = report.CreatedAt.ToString("dd.MM.yyyy"),
+                            url = Url.Action("Index", "Notification", new { reportId = report.Id })
+                        };
+                    })
+                    .GroupBy(r => r.title)
+                    .Select(g => g.First())
+                    .Take(5)
+                    .ToList();
+
+                return Json(new { success = true, items = compactReports });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message });
+            }
+        }
+
         [HttpPost]
         public async Task<IActionResult> GenerateWeeklyReport()
         {
             try
             {
                 User user = await _context.GetOrCreateDefaultUserAsync();
-                await _notificationService.CreateWeeklyReportNotification(user.Id);
+                await _notificationService.CreateWeeklyReportNotification(user.Id, skipIfExistsForPeriod: false);
                 return Json(new { success = true });
             }
             catch (Exception ex)
@@ -67,11 +135,31 @@ namespace ExpenseTracker.Controllers
         }
 
         [HttpPost]
-        public async Task<IActionResult> MarkAllAsRead()
+        public async Task<IActionResult> MarkAllAsRead([FromQuery] NotificationType? type = null)
         {
             try
             {
-                await _notificationService.MarkAllAsRead();
+                await _notificationService.MarkAllAsRead(type);
+                return Json(new { success = true });
+            }
+            catch (Exception ex)
+            {
+                return Json(new { success = false, message = ex.Message });
+            }
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> MarkReportRead(int id)
+        {
+            try
+            {
+                Notification? report = await _context.Notifications.FindAsync(id);
+                if (report != null && !report.IsRead)
+                {
+                    report.IsRead = true;
+                    await _context.SaveChangesAsync();
+                }
+
                 return Json(new { success = true });
             }
             catch (Exception ex)

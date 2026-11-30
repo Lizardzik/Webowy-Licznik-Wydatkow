@@ -1,6 +1,19 @@
 ﻿@using System.Globalization
+@using ExpenseTracker.Data
+@using Microsoft.Extensions.DependencyInjection
 @{
     var userImage = Context.Session.GetString("UserImage");
+    if (string.IsNullOrEmpty(userImage))
+    {
+        var dbContext = Context.RequestServices.GetService<ApplicationDbContext>();
+        if (dbContext != null)
+        {
+            var currentUser = await dbContext.GetOrCreateDefaultUserAsync();
+            userImage = currentUser?.DisplayImage ?? string.Empty;
+            Context.Session.SetString("UserImage", userImage);
+        }
+    }
+
     var fallbackImageUrl = Url.Content("~/userImage.png");
     var imageUrl = !string.IsNullOrEmpty(userImage) ? Url.Content(userImage) : fallbackImageUrl;
     var todayFormatted = DateTime.Now.ToString("dddd, dd MMMM yyyy", new CultureInfo("pl-PL"));
@@ -8,9 +21,10 @@
 
 <nav class="navbar sticky-top my-navbar"
      id="navbar"
-     data-notifications-url="@Url.Action("Index", "Notification")"
+     data-dropdown-items-url="@Url.Action("GetDropdownItems", "Notification")"
      data-unread-count-url="@Url.Action("GetUnreadCount", "Notification")"
      data-mark-read-url="@Url.Action("MarkAllAsRead", "Notification")"
+     data-mark-report-read-url="@Url.Action("MarkReportRead", "Notification")"
      data-generate-report-url="@Url.Action("GenerateWeeklyReport", "Notification")"
      data-reports-page-url="@Url.Action("Index", "Notification")">
     <div class="container-fluid py-2 px-4">
@@ -37,7 +51,7 @@
                 <div class="notification-tooltip" id="bellTooltip">
                     <div class="notification-header">
                         <h6 class="mb-0 fw-bold">Powiadomienia</h6>
-                        <button type="button" id="markAllReadBtn" class="btn btn-sm btn-outline-success">Oznacz przeczytane</button>
+                        <button type="button" id="markAllReadBtn" class="btn btn-sm btn-outline-success">Wyczyść</button>
                     </div>
                     <div class="notification-content" id="notificationContent">
                         <p class="text-muted small mb-0">Brak powiadomień</p>

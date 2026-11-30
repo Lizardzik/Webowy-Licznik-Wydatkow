@@ -1,8 +1,11 @@
-﻿const CACHE_NAME = 'expense-tracker-v7';
+﻿const CACHE_NAME = 'expense-tracker-v8';
 const OFFLINE_URL = '/offline.html';
 const STATIC_ASSETS = [
     '/offline.html',
     '/manifest.json',
+    '/lib/bootstrap/dist/css/bootstrap.min.css',
+    '/lib/bootstrap/dist/js/bootstrap.bundle.min.js',
+    '/lib/jquery/dist/jquery.min.js',
     '/css/theme.css',
     '/css/site.css',
     '/css/site-mobile.css',
@@ -67,6 +70,7 @@ self.addEventListener('fetch', function (event) {
     const isStaticAsset =
         requestUrl.pathname.startsWith('/css/') ||
         requestUrl.pathname.startsWith('/js/') ||
+        requestUrl.pathname.startsWith('/lib/') ||
         requestUrl.pathname.startsWith('/icons/') ||
         requestUrl.pathname === '/manifest.json';
 

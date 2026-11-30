@@ -4,15 +4,12 @@
     bool isUserPage = ViewData["isUserPage"] != null;
     bool showPageLoader = isDashboardPage || isUserPage || (ViewData["UseLoader"] as bool? == true);
 
-    var items = new List<Syncfusion.EJ2.Navigations.BreadcrumbItem>();
-    items.Add(new Syncfusion.EJ2.Navigations.BreadcrumbItem
-    {
-        IconCss = "fa-solid fa-house",
-        Url = Url.Action("Index", "Dashboard")
-    });
-
     string controller = ViewContext.RouteData.Values["controller"]?.ToString() ?? string.Empty;
     string action = ViewContext.RouteData.Values["action"]?.ToString() ?? string.Empty;
+
+    bool requiresSyncfusion = (ViewData["UseSyncfusion"] as bool?) ??
+        (controller is "Dashboard" or "Report" ||
+         ((controller is "Transaction" or "Category") && action == "Index"));
 
     string controllerLabel = controller switch
     {
@@ -28,37 +25,30 @@
         _ => controller
     };
 
-    if (!string.IsNullOrEmpty(controller) && (controller != "Home" || (action != "Dashboard" && action != "Index")))
+    string? controllerUrl = controller == "Home"
+        ? Url.Action("User", "Home")
+        : Url.Action("Index", controller);
+
+    bool showControllerCrumb = !string.IsNullOrEmpty(controller)
+        && (controller != "Home" || (action != "Dashboard" && action != "Index"));
+
+    string? actionLabel = null;
+    if (showControllerCrumb && action != "Index" && !(controller == "Home" && action == "User"))
     {
-        items.Add(new Syncfusion.EJ2.Navigations.BreadcrumbItem
+        if (action == "AddOrEdit")
         {
-            Text = controllerLabel,
-            Url = controller == "Home" ? Url.Action("User", "Home") : Url.Action("Index", controller)
-        });
-
-        if (action != "Index" && !(controller == "Home" && action == "User"))
+            string? routeId = ViewContext.RouteData.Values["id"]?.ToString();
+            string queryId = Context.Request.Query["id"].ToString();
+            bool hasId = (!string.IsNullOrEmpty(routeId) && routeId != "0") || (!string.IsNullOrEmpty(queryId) && queryId != "0");
+            actionLabel = hasId ? "Edytuj" : "Dodaj";
+        }
+        else if (action == "Compare")
         {
-            string actionLabel;
-            if (action == "AddOrEdit")
-            {
-                string? routeId = ViewContext.RouteData.Values["id"]?.ToString();
-                string queryId = Context.Request.Query["id"].ToString();
-                bool hasId = (!string.IsNullOrEmpty(routeId) && routeId != "0") || (!string.IsNullOrEmpty(queryId) && queryId != "0");
-                actionLabel = hasId ? "Edytuj" : "Dodaj";
-            }
-            else if (action == "Compare")
-            {
-                actionLabel = "Porównanie miesięcy";
-            }
-            else
-            {
-                actionLabel = action;
-            }
-
-            items.Add(new Syncfusion.EJ2.Navigations.BreadcrumbItem
-            {
-                Text = actionLabel
-            });
+            actionLabel = "Porównanie miesięcy";
+        }
+        else
+        {
+            actionLabel = action;
         }
     }
 }
@@ -72,13 +62,23 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Expense Tracker" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
+    @if (requiresSyncfusion)
+    {
+        <link rel="preconnect" href="https://cdn.syncfusion.com" crossorigin />
+    }
     <link rel="manifest" href="~/manifest.json" />
     <link rel="icon" type="image/png" href="~/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="~/icons/apple-touch-icon.png" />
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
-    <link id="syncfusion-theme" rel="stylesheet" href="https://cdn.syncfusion.com/ej2/25.2.3/fabric.css" />
+    @if (requiresSyncfusion)
+    {
+        <link id="syncfusion-theme" rel="stylesheet" href="https://cdn.syncfusion.com/ej2/25.2.3/fabric.css" />
+    }
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" integrity="sha512-SnH5WK+bZxgPHs44uWIX+LLJAJ9/2PkPKZ5QiAj6Ta86w+fsb2TkcmfRyVX3pBnMFcV7oQPJkl9QevSCWr3W6A==" crossorigin="anonymous" referrerpolicy="no-referrer" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="~/css/theme.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/site-mobile.css" asp-append-version="true" />
@@ -93,7 +93,10 @@
             }
         }
     </script>
-    <script src="https://cdn.syncfusion.com/ej2/25.2.3/dist/ej2.min.js"></script>
+    @if (requiresSyncfusion)
+    {
+        <script src="https://cdn.syncfusion.com/ej2/25.2.3/dist/ej2.min.js"></script>
+    }
 </head>
 
 <body class="@(showPageLoader ? "page-is-loading" : "")">
@@ -135,7 +138,29 @@
                                         </a>
                                     }
                                 </div>
-                                @Html.EJS().Breadcrumb("default").Items(items).SeparatorTemplate("<span class='fa-solid fa-angle-right'></span>").Render()
+                                <nav aria-label="breadcrumb">
+                                    <ol class="breadcrumb mb-0 small">
+                                        <li class="breadcrumb-item">
+                                            <a href="@Url.Action("Index", "Dashboard")" class="text-decoration-none text-muted">
+                                                <i class="fa-solid fa-house"></i>
+                                            </a>
+                                        </li>
+                                        @if (showControllerCrumb)
+                                        {
+                                            if (string.IsNullOrEmpty(actionLabel))
+                                            {
+                                                <li class="breadcrumb-item active" aria-current="page">@controllerLabel</li>
+                                            }
+                                            else
+                                            {
+                                                <li class="breadcrumb-item">
+                                                    <a href="@controllerUrl" class="text-decoration-none text-muted">@controllerLabel</a>
+                                                </li>
+                                                <li class="breadcrumb-item active" aria-current="page">@actionLabel</li>
+                                            }
+                                        }
+                                    </ol>
+                                </nav>
                             </div>
                         }
                         @RenderBody()
@@ -156,14 +181,17 @@
 
     <partial name="_BottomNav.cshtml" />
 
-    <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="~/js/app-core.js" asp-append-version="true"></script>
-    <script src="~/js/navbar.js" asp-append-version="true"></script>
-    <script src="~/js/sidebar-desktop.js" asp-append-version="true"></script>
-    <script src="~/js/sidebar-mobile.js" asp-append-version="true"></script>
-    <script src="~/js/category-select.js" asp-append-version="true"></script>
+    <script src="~/lib/jquery/dist/jquery.min.js" defer></script>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js" defer></script>
+    <script src="~/js/app-core.js" asp-append-version="true" defer></script>
+    <script src="~/js/navbar.js" asp-append-version="true" defer></script>
+    <script src="~/js/sidebar-desktop.js" asp-append-version="true" defer></script>
+    <script src="~/js/sidebar-mobile.js" asp-append-version="true" defer></script>
+    <script src="~/js/category-select.js" asp-append-version="true" defer></script>
     @await RenderSectionAsync("Scripts", required: false)
-    @Html.EJS().ScriptManager()
+    @if (requiresSyncfusion)
+    {
+        @Html.EJS().ScriptManager()
+    }
 </body>
 </html>

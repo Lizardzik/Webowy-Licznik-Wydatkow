@@ -1,8 +1,8 @@
-﻿using ExpenseTracker.Data;
+﻿using System.Globalization;
+using ExpenseTracker.Data;
 using ExpenseTracker.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using System.Globalization;
 
 namespace ExpenseTracker.Controllers
 {
@@ -20,86 +20,105 @@ namespace ExpenseTracker.Controllers
             User currentUser = await _context.GetOrCreateDefaultUserAsync();
             int userId = currentUser.Id;
 
-            DateTime startDate = DateTime.Today.AddDays(-7);
             CultureInfo culture = CultureInfo.CreateSpecificCulture("pl-PL");
             culture.NumberFormat.CurrencyNegativePattern = 1;
 
-            List<Transaction> transactions = await _context.Transactions
-                .Where(t => t.UserId == userId)
-                .Include(x => x.Category)
+            DateTime today = DateTime.Today;
+            DateTime firstDayOfMonth = new(today.Year, today.Month, 1);
+            DateTime firstDayOfNextMonth = firstDayOfMonth.AddMonths(1);
+            DateTime startDate = today.AddDays(-7);
+            DateTime endDate = today.AddDays(1);
+
+            var typeTotals = await _context.Transactions
+                .AsNoTracking()
+                .Where(t => t.UserId == userId && t.Category != null)
+                .GroupBy(t => t.Category!.Type)
+                .Select(group => new
+                {
+                    Type = group.Key,
+                    Total = group.Sum(t => t.Amount)
+                })
                 .ToListAsync();
 
-            decimal income = transactions
-                .Where(i => i.Category != null && i.Category.Type == "Income")
-                .Sum(j => j.Amount);
-            ViewBag.Income = income.ToString("C2", culture);
+            decimal income = typeTotals.FirstOrDefault(x => x.Type == "Income")?.Total ?? 0m;
+            decimal expense = typeTotals.FirstOrDefault(x => x.Type == "Expense")?.Total ?? 0m;
+            decimal balance = income - expense;
 
-            decimal currentMonthExpense = transactions
-                .Where(i => i.Category != null && i.Category.Type == "Expense"
-                            && i.Date.Year == DateTime.Today.Year
-                            && i.Date.Month == DateTime.Today.Month)
-                .Sum(j => j.Amount);
+            decimal currentMonthExpense = await _context.Transactions
+                .AsNoTracking()
+                .Where(t => t.UserId == userId
+                            && t.Category != null
+                            && t.Category.Type == "Expense"
+                            && t.Date >= firstDayOfMonth
+                            && t.Date < firstDayOfNextMonth)
+                .SumAsync(t => (decimal?)t.Amount) ?? 0m;
+
+            ViewBag.Income = income.ToString("C2", culture);
+            ViewBag.Expense = expense.ToString("C2", culture);
+            ViewBag.Balance = balance.ToString("C2", culture);
             ViewBag.CurrentMonthExpense = currentMonthExpense;
 
-            decimal expense = transactions
-                .Where(i => i.Category != null && i.Category.Type == "Expense")
-                .Sum(j => j.Amount);
-            ViewBag.Expense = expense.ToString("C2", culture);
-
-            decimal balance = income - expense;
-            ViewBag.Balance = balance.ToString("C2", culture);
-
-            ViewBag.CharData = transactions
-                .Where(i => i.Category != null && i.Category.Type == "Expense")
-                .GroupBy(j => j.Category!.CategoryId)
-                .Select(k => new
+            var expenseByCategory = await _context.Transactions
+                .AsNoTracking()
+                .Where(t => t.UserId == userId && t.Category != null && t.Category.Type == "Expense")
+                .GroupBy(t => new { t.Category!.CategoryId, t.Category.Title })
+                .Select(group => new
                 {
-                    categoryTitleWithIcon = k.First().Category!.Title,
-                    amount = k.Sum(j => j.Amount),
-                    formattedAmount = k.Sum(j => j.Amount).ToString("C2", culture),
+                    categoryTitleWithIcon = group.Key.Title,
+                    amount = group.Sum(t => t.Amount)
                 })
-                .OrderByDescending(l => l.amount)
-                .ToList();
+                .OrderByDescending(item => item.amount)
+                .ToListAsync();
 
-            List<ChartData> incomeData = transactions
-                .Where(i => i.Category != null && i.Category.Type == "Income")
-                .GroupBy(j => j.Date.Date)
-                .Select(k => new ChartData
+            ViewBag.CharData = expenseByCategory
+                .Select(item => new
                 {
-                    day = k.First().Date.ToString("dd-MMM"),
-                    income = k.Sum(l => l.Amount)
+                    item.categoryTitleWithIcon,
+                    item.amount,
+                    formattedAmount = item.amount.ToString("C2", culture)
                 })
                 .ToList();
 
-            List<ChartData> expenseData = transactions
-                .Where(i => i.Category != null && i.Category.Type == "Expense")
-                .GroupBy(j => j.Date.Date)
-                .Select(k => new ChartData
+            var dailyTotals = await _context.Transactions
+                .AsNoTracking()
+                .Where(t => t.UserId == userId
+                            && t.Category != null
+                            && t.Date >= startDate
+                            && t.Date < endDate)
+                .GroupBy(t => new { Date = t.Date.Date, t.Category!.Type })
+                .Select(group => new
                 {
-                    day = k.First().Date.ToString("dd-MMM"),
-                    expense = k.Sum(l => l.Amount)
+                    group.Key.Date,
+                    group.Key.Type,
+                    Total = group.Sum(t => t.Amount)
+                })
+                .ToListAsync();
+
+            ViewBag.ChartData = Enumerable.Range(0, 7)
+                .Select(offset =>
+                {
+                    DateTime currentDay = startDate.AddDays(offset);
+                    decimal dayIncome = dailyTotals
+                        .Where(x => x.Date == currentDay && x.Type == "Income")
+                        .Sum(x => x.Total);
+                    decimal dayExpense = dailyTotals
+                        .Where(x => x.Date == currentDay && x.Type == "Expense")
+                        .Sum(x => x.Total);
+
+                    return new
+                    {
+                        day = currentDay.ToString("dd-MMM"),
+                        income = dayIncome,
+                        expense = dayExpense
+                    };
                 })
                 .ToList();
 
-            string[] lastWeek = Enumerable.Range(0, 7)
-                .Select(i => startDate.AddDays(i).ToString("dd-MMM"))
-                .ToArray();
-
-            ViewBag.ChartData = from day in lastWeek
-                                join inc in incomeData on day equals inc.day into dayIncome
-                                from inc in dayIncome.DefaultIfEmpty()
-                                join exp in expenseData on day equals exp.day into dayExpense
-                                from exp in dayExpense.DefaultIfEmpty()
-                                select new
-                                {
-                                    day = day,
-                                    income = inc == null ? 0m : inc.income,
-                                    expense = exp == null ? 0m : exp.expense,
-                                };
-
-            ViewBag.RecentTransactions = await _context.Transactions
-                .Include(i => i.Category)
-                .OrderByDescending(j => j.Date)
+            var recentTransactionsRaw = await _context.Transactions
+                .AsNoTracking()
+                .Where(t => t.UserId == userId && t.Category != null)
+                .OrderByDescending(t => t.Date)
+                .ThenByDescending(t => t.TransactionId)
                 .Take(5)
                 .Select(t => new
                 {
@@ -107,14 +126,27 @@ namespace ExpenseTracker.Controllers
                     CategoryIcon = t.Category.Icon,
                     t.Date,
                     t.Amount,
-                    FormattedAmount = t.Amount.ToString("C2", culture),
                     CategoryTitleWithIcon = t.Category.Title,
                     CategoryType = t.Category.Type
                 })
                 .ToListAsync();
 
+            ViewBag.RecentTransactions = recentTransactionsRaw
+                .Select(t => new
+                {
+                    t.Title,
+                    t.CategoryIcon,
+                    t.Date,
+                    t.Amount,
+                    FormattedAmount = t.Amount.ToString("C2", culture),
+                    t.CategoryTitleWithIcon,
+                    t.CategoryType
+                })
+                .ToList();
+
             ViewBag.RecentCategories = await _context.Categories
-                .OrderByDescending(i => i.CategoryId)
+                .AsNoTracking()
+                .OrderByDescending(c => c.CategoryId)
                 .Take(5)
                 .Select(c => new
                 {
@@ -124,22 +156,18 @@ namespace ExpenseTracker.Controllers
                 })
                 .ToListAsync();
 
-            ViewBag.RecentUsers = await _context.User
-                .OrderByDescending(i => i.Id)
-                .Take(3)
-                .ToListAsync();
-
-            HttpContext.Session.SetString("UserImage", currentUser?.DisplayImage ?? string.Empty);
+            HttpContext.Session.SetString("UserImage", currentUser.DisplayImage ?? string.Empty);
             if (string.IsNullOrEmpty(HttpContext.Session.GetString("WelcomeShown")))
             {
                 HttpContext.Session.SetString("WelcomeShown", "true");
-                string displayName = !string.IsNullOrWhiteSpace(currentUser?.Nickname)
+                string displayName = !string.IsNullOrWhiteSpace(currentUser.Nickname)
                     ? currentUser.Nickname
-                    : !string.IsNullOrWhiteSpace(currentUser?.FirstName)
+                    : !string.IsNullOrWhiteSpace(currentUser.FirstName)
                         ? currentUser.FirstName
                         : "Użytkownik";
                 TempData["WelcomeUser"] = displayName;
             }
+
             return View(currentUser);
         }
 
@@ -152,11 +180,13 @@ namespace ExpenseTracker.Controllers
             CultureInfo culture = CultureInfo.CreateSpecificCulture("pl-PL");
 
             List<Transaction> firstMonthTransactions = await _context.Transactions
+                .AsNoTracking()
                 .Include(t => t.Category)
                 .Where(t => t.Date.Year == firstMonthDate.Year && t.Date.Month == firstMonthDate.Month)
                 .ToListAsync();
 
             List<Transaction> secondMonthTransactions = await _context.Transactions
+                .AsNoTracking()
                 .Include(t => t.Category)
                 .Where(t => t.Date.Year == secondMonthDate.Year && t.Date.Month == secondMonthDate.Month)
                 .ToListAsync();
@@ -233,13 +263,6 @@ namespace ExpenseTracker.Controllers
 
             return fallback;
         }
-    }
-
-    public class ChartData
-    {
-        public string day = string.Empty;
-        public decimal income;
-        public decimal expense;
     }
 
     public class CategoryComparisonItem

@@ -1,17 +1,20 @@
 ﻿using ExpenseTracker.Data;
 using ExpenseTracker.Models;
 using ExpenseTracker.Services;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace ExpenseTracker.Middleware
 {
     public class PinLockMiddleware
     {
+        private static readonly TimeSpan TokenCacheDuration = TimeSpan.FromMinutes(10);
         private readonly RequestDelegate _next;
+        private readonly IMemoryCache _memoryCache;
 
-        public PinLockMiddleware(RequestDelegate next)
+        public PinLockMiddleware(RequestDelegate next, IMemoryCache memoryCache)
         {
             _next = next;
+            _memoryCache = memoryCache;
         }
 
         public async Task InvokeAsync(HttpContext context, ApplicationDbContext dbContext, PinSecurityService pinSecurity)
@@ -19,6 +22,15 @@ namespace ExpenseTracker.Middleware
             PathString path = context.Request.Path;
 
             if (path.StartsWithSegments("/Auth"))
+            {
+                await _next(context);
+                return;
+            }
+
+            string? cookieToken = context.Request.Cookies[PinSecurityService.AuthCookieName];
+            if (!string.IsNullOrWhiteSpace(cookieToken) &&
+                _memoryCache.TryGetValue(BuildCacheKey(cookieToken), out bool isValid) &&
+                isValid)
             {
                 await _next(context);
                 return;
@@ -38,7 +50,6 @@ namespace ExpenseTracker.Middleware
                 return;
             }
 
-            string? cookieToken = context.Request.Cookies[PinSecurityService.AuthCookieName];
             string expectedToken = pinSecurity.GenerateSessionToken(user);
 
             if (!string.Equals(cookieToken, expectedToken, StringComparison.Ordinal))
@@ -53,8 +64,11 @@ namespace ExpenseTracker.Middleware
                 return;
             }
 
+            _memoryCache.Set(BuildCacheKey(expectedToken), true, TokenCacheDuration);
             await _next(context);
         }
+
+        private static string BuildCacheKey(string token) => $"PinAuthToken:{token}";
 
         private static bool IsApiOrAjaxRequest(HttpContext context, PathString path)
         {

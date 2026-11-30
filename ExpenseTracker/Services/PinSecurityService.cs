@@ -1,6 +1,6 @@
-﻿using ExpenseTracker.Models;
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
+using ExpenseTracker.Models;
 
 namespace ExpenseTracker.Services
 {
@@ -78,10 +78,12 @@ namespace ExpenseTracker.Services
             string token = GenerateSessionToken(user);
             CookieOptions options = new CookieOptions
             {
+                Path = "/",
                 HttpOnly = true,
                 IsEssential = true,
                 SameSite = SameSiteMode.Lax,
                 Secure = context.Request.IsHttps,
+                MaxAge = TimeSpan.FromDays(30),
                 Expires = DateTimeOffset.UtcNow.AddDays(30)
             };
 
@@ -90,7 +92,7 @@ namespace ExpenseTracker.Services
 
         public void ClearAuthCookie(HttpContext context)
         {
-            context.Response.Cookies.Delete(AuthCookieName);
+            context.Response.Cookies.Delete(AuthCookieName, new CookieOptions { Path = "/" });
         }
     }
 }

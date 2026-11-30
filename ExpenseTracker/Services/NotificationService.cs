@@ -128,12 +128,33 @@ namespace ExpenseTracker.Services
             await _context.SaveChangesAsync();
         }
 
-        public async Task CreateWeeklyReportNotification(int userId)
+        public async Task CreateWeeklyReportNotification(int userId, bool skipIfExistsForPeriod = false)
         {
             try
             {
                 DateTime startDate = DateTime.Today.AddDays(-6);
                 DateTime endDate = DateTime.Now;
+                string reportHeaderPrefix = $"Raport tygodniowy ({startDate:dd.MM} - {endDate:dd.MM.yyyy})";
+
+                List<Notification> matchingReports = await _context.Notifications
+                    .Where(n => n.UserId == userId
+                                && n.Type == NotificationType.WeeklyReport
+                                && n.Message.StartsWith(reportHeaderPrefix))
+                    .OrderByDescending(n => n.CreatedAt)
+                    .ToListAsync();
+
+                Notification? existingReport = matchingReports.FirstOrDefault();
+
+                if (matchingReports.Count > 1)
+                {
+                    _context.Notifications.RemoveRange(matchingReports.Skip(1));
+                    await _context.SaveChangesAsync();
+                }
+
+                if (existingReport != null && skipIfExistsForPeriod)
+                {
+                    return;
+                }
 
                 List<Transaction> transactions = await _context.Transactions
                     .Include(t => t.Category)
@@ -167,7 +188,7 @@ namespace ExpenseTracker.Services
 
                 string reportMessage = string.Join(" | ", new[]
                 {
-                    $"Raport tygodniowy ({startDate:dd.MM} - {endDate:dd.MM.yyyy})",
+                    reportHeaderPrefix,
                     $"Przychody: {FormatAmount(totalIncome)}",
                     $"Wydatki: {FormatAmount(totalExpense)}",
                     $"Bilans: {FormatAmount(netBalance)}",
@@ -175,16 +196,24 @@ namespace ExpenseTracker.Services
                     $"Największe wydatki: {topCategorySummary}"
                 });
 
-                var notification = new Notification
+                if (existingReport != null)
                 {
-                    Type = NotificationType.WeeklyReport,
-                    Message = reportMessage,
-                    IsRead = false,
-                    CreatedAt = DateTime.Now,
-                    UserId = userId
-                };
+                    existingReport.Message = reportMessage;
+                    existingReport.CreatedAt = DateTime.Now;
+                    existingReport.IsRead = false;
+                }
+                else
+                {
+                    _context.Notifications.Add(new Notification
+                    {
+                        Type = NotificationType.WeeklyReport,
+                        Message = reportMessage,
+                        IsRead = false,
+                        CreatedAt = DateTime.Now,
+                        UserId = userId
+                    });
+                }
 
-                _context.Notifications.Add(notification);
                 await _context.SaveChangesAsync();
             }
             catch (Exception ex)
@@ -201,11 +230,16 @@ namespace ExpenseTracker.Services
                 .ToListAsync();
         }
 
-        public async Task MarkAllAsRead()
+        public async Task MarkAllAsRead(NotificationType? type = null)
         {
-            List<Notification> unreadNotifications = await _context.Notifications
-                .Where(n => !n.IsRead)
-                .ToListAsync();
+            IQueryable<Notification> query = _context.Notifications.Where(n => !n.IsRead);
+
+            if (type.HasValue)
+            {
+                query = query.Where(n => n.Type == type.Value);
+            }
+
+            List<Notification> unreadNotifications = await query.ToListAsync();
 
             foreach (Notification notification in unreadNotifications)
             {

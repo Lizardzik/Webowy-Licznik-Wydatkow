@@ -21,6 +21,7 @@
 
     var expenseChartItems = ViewBag.CharData as IEnumerable<object>;
     bool hasExpenseChartData = expenseChartItems != null && expenseChartItems.Any();
+    var dailyChartItems = ViewBag.ChartData as IEnumerable<object>;
 }
 
 @if (TempData["SuccessMessage"] != null)
@@ -169,8 +170,7 @@
             <h6 class="fw-bold text-center mb-3">Wydatki według kategorii</h6>
             @if (hasExpenseChartData)
             {
-                @(
-                            Html.EJS().AccumulationChart("ExpenseChar")
+                @(Html.EJS().AccumulationChart("ExpenseChar")
                             .Background("transparent")
                             .EnableSmartLabels(true)
                             .Tooltip(tooltip =>
@@ -203,8 +203,7 @@
                                 legend.TextStyle(style => { style.FontWeight("600"); });
                                 legend.Padding(10);
                             })
-                            .Render()
-                            )
+                            .Render())
                         }
             else
             {
@@ -225,6 +224,7 @@
                         .MajorTickLines(mt => mt.Width(0))
                         ).PrimaryYAxis(py => py
                         .Minimum(0)
+                        .LabelFormat("{value} zł")
                         .MajorGridLines(mg => mg.Width(1).Color("#32414d").DashArray("3,5"))
                         .MajorTickLines(mt => mt.Width(0))
                         .LineStyle(ls => ls.Width(0))
@@ -233,18 +233,22 @@
                         ).Series(series =>
                         {
                             series.Type(Syncfusion.EJ2.Charts.ChartSeriesType.Spline)
+                            .SplineType(Syncfusion.EJ2.Charts.SplineType.Monotonic)
                             .XName("day")
                             .YName("income")
-                            .DataSource(ViewBag.ChartData)
+                            .DataSource(dailyChartItems)
                             .Name("Przychody")
                             .Width(3)
+                            .Marker(mr => mr.Visible(true).Width(7).Height(7))
                             .Add();
                             series.Type(Syncfusion.EJ2.Charts.ChartSeriesType.Spline)
+                            .SplineType(Syncfusion.EJ2.Charts.SplineType.Monotonic)
                             .XName("day")
                             .YName("expense")
-                            .DataSource(ViewBag.ChartData)
+                            .DataSource(dailyChartItems)
                             .Name("Wydatki")
                             .Width(3)
+                            .Marker(mr => mr.Visible(true).Width(7).Height(7))
                             .Add();
                         }).LegendSettings(legend =>
                         {
@@ -253,7 +257,7 @@
                             .Padding(10)
                             .ToggleVisibility(false)
                             .TextStyle(ts => ts.Size("0.9rem"));
-                        }).Tooltip(tt => tt.Enable(true).Format("${point.x}: ${point.y} zł")).Render()
+                        }).Tooltip(tt => tt.Enable(true).Shared(true).Format("${series.name}: <b>${point.y} zł</b>")).Render()
         </div>
     </div>
 </div>
@@ -326,14 +330,15 @@
                 });
             }
         }
-    const welcomeOverlay = document.getElementById('welcome-overlay');
-    if (welcomeOverlay) {
-        setTimeout(function () {
-            welcomeOverlay.classList.add('hidden');
+
+        const welcomeOverlay = document.getElementById('welcome-overlay');
+        if (welcomeOverlay) {
             setTimeout(function () {
-                welcomeOverlay.remove();
-            }, 350);
-        }, 1600);
-    }
+                welcomeOverlay.classList.add('hidden');
+                setTimeout(function () {
+                    welcomeOverlay.remove();
+                }, 350);
+            }, 1600);
+        }
     });
 </script>

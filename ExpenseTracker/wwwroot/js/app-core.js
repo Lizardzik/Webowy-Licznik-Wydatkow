@@ -8,7 +8,7 @@
     function refreshChartsLayout() {
         setTimeout(function () {
             window.dispatchEvent(new Event('resize'));
-        }, 360);
+        }, 120);
     }
 
     return {
@@ -19,13 +19,9 @@
 
 document.addEventListener('DOMContentLoaded', function () {
     const LOADER_CONFIG = {
-        minimumDurationMs: 1000,
-        maximumDurationMs: 4500,
-        overlayFadeMs: 320,
-        exitFadeMs: 160
+        overlayFadeMs: 180,
+        exitFadeMs: 70
     };
-
-    const pageLoadStartTime = window.__pageLoadStartTime || performance.now();
 
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/service-worker.js').catch(function () {
@@ -104,23 +100,6 @@ document.addEventListener('DOMContentLoaded', function () {
         }, LOADER_CONFIG.overlayFadeMs);
     }
 
-    function schedulePageReveal() {
-        if (!loadingOverlay) {
-            requestAnimationFrame(function () {
-                requestAnimationFrame(revealPageContent);
-            });
-            return;
-        }
-
-        const elapsedMs = performance.now() - pageLoadStartTime;
-        const remainingDelayMs = Math.max(0, LOADER_CONFIG.minimumDurationMs - elapsedMs);
-
-        setTimeout(function () {
-            revealPageContent();
-            window.ExpenseTrackerApp.refreshChartsLayout();
-        }, remainingDelayMs);
-    }
-
     function shouldAnimateNavigation(anchor, event) {
         if (!anchor || event.defaultPrevented || event.button !== 0) {
             return false;
@@ -185,10 +164,8 @@ document.addEventListener('DOMContentLoaded', function () {
     preserveNavbarAvatar();
     bindSmoothNavigation();
 
-    if (document.readyState === 'complete') {
-        schedulePageReveal();
-    } else {
-        window.addEventListener('load', schedulePageReveal);
-        setTimeout(revealPageContent, LOADER_CONFIG.maximumDurationMs);
-    }
+    requestAnimationFrame(function () {
+        revealPageContent();
+        window.ExpenseTrackerApp.refreshChartsLayout();
+    });
 });

@@ -5,11 +5,12 @@
     }
 
     const endpoints = {
-        notifications: navbarElement.getAttribute('data-notifications-url') || '',
+        dropdownItems: navbarElement.getAttribute('data-dropdown-items-url') || '/Notification/GetDropdownItems',
         unreadCount: navbarElement.getAttribute('data-unread-count-url') || '',
         markRead: navbarElement.getAttribute('data-mark-read-url') || '',
+        markReportRead: navbarElement.getAttribute('data-mark-report-read-url') || '/Notification/MarkReportRead',
         generateReport: navbarElement.getAttribute('data-generate-report-url') || '',
-        reportsPage: navbarElement.getAttribute('data-reports-page-url') || '/Report'
+        reportsPage: navbarElement.getAttribute('data-reports-page-url') || '/Notification'
     };
 
     const darkModeToggle = document.getElementById('darkModeToggle');
@@ -72,65 +73,99 @@
         targetTooltip.classList.toggle('active');
     }
 
-    function buildNotificationNode(sourceItem, itemType) {
-        const clonedItem = sourceItem.cloneNode(true);
-        if (itemType !== '2') {
-            return clonedItem;
+    function createDropdownItemElement(item, itemType) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'notification-item';
+
+        const isReport = itemType === 2;
+        const headerRow = document.createElement('div');
+        headerRow.className = 'd-flex justify-content-between align-items-start gap-2';
+
+        const leftGroup = document.createElement('div');
+        leftGroup.className = 'd-flex align-items-start gap-2';
+
+        const icon = document.createElement('i');
+        icon.className = isReport
+            ? 'fa-solid fa-chart-line text-success mt-1'
+            : 'fa-solid fa-circle-plus text-primary mt-1';
+
+        const titleSpan = document.createElement('span');
+        titleSpan.className = isReport ? 'fw-bold' : 'fw-medium';
+        titleSpan.textContent = item.title || '';
+
+        leftGroup.appendChild(icon);
+        leftGroup.appendChild(titleSpan);
+
+        const dateSmall = document.createElement('small');
+        dateSmall.className = 'text-muted text-nowrap';
+        dateSmall.style.fontSize = '0.73rem';
+        dateSmall.textContent = item.date || '';
+
+        headerRow.appendChild(leftGroup);
+        headerRow.appendChild(dateSmall);
+        wrapper.appendChild(headerRow);
+
+        if (item.subtitle) {
+            const subtitleDiv = document.createElement('div');
+            subtitleDiv.className = 'text-muted mt-1 ps-4';
+            subtitleDiv.style.fontSize = '0.76rem';
+            subtitleDiv.textContent = item.subtitle;
+            wrapper.appendChild(subtitleDiv);
         }
 
-        const existingAnchor = clonedItem.querySelector('a');
-        const targetUrl = (existingAnchor && existingAnchor.getAttribute('href'))
-            || clonedItem.getAttribute('data-url')
-            || endpoints.reportsPage;
+        if (isReport) {
+            const targetUrl = item.url || endpoints.reportsPage;
+            wrapper.style.cursor = 'pointer';
+            wrapper.setAttribute('role', 'button');
+            wrapper.setAttribute('tabindex', '0');
 
-        clonedItem.style.cursor = 'pointer';
-        clonedItem.setAttribute('role', 'button');
-        clonedItem.setAttribute('tabindex', '0');
+            const openReport = function () {
+                const separator = endpoints.markReportRead.includes('?') ? '&' : '?';
+                fetch(endpoints.markReportRead + separator + 'id=' + encodeURIComponent(item.id), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                }).finally(function () {
+                    window.location.href = targetUrl;
+                });
+            };
 
-        clonedItem.addEventListener('click', function () {
-            window.location.href = targetUrl;
-        });
+            wrapper.addEventListener('click', openReport);
+            wrapper.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    openReport();
+                }
+            });
+        }
 
-        clonedItem.addEventListener('keydown', function (event) {
-            if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                window.location.href = targetUrl;
-            }
-        });
-
-        return clonedItem;
+        return wrapper;
     }
 
-    function loadNotificationItemsByType(itemType, containerElement, emptyMessage) {
-        if (!containerElement || !endpoints.notifications) {
+    function loadDropdownItems(itemType, containerElement, emptyMessage) {
+        if (!containerElement || !endpoints.dropdownItems) {
             return;
         }
 
-        fetch(endpoints.notifications)
+        const separator = endpoints.dropdownItems.includes('?') ? '&' : '?';
+        fetch(endpoints.dropdownItems + separator + 'type=' + itemType)
             .then(function (response) {
                 if (!response.ok) {
                     throw new Error('Request failed');
                 }
-                return response.text();
+                return response.json();
             })
-            .then(function (html) {
-                const parser = new DOMParser();
-                const parsedDocument = parser.parseFromString(html, 'text/html');
-                const items = parsedDocument.querySelectorAll('.notification-item');
-
+            .then(function (result) {
                 containerElement.innerHTML = '';
-                let hasMatchingItems = false;
+                const items = result && result.success && Array.isArray(result.items) ? result.items : [];
+
+                if (items.length === 0) {
+                    containerElement.innerHTML = '<p class="text-muted small mb-0">' + emptyMessage + '</p>';
+                    return;
+                }
 
                 items.forEach(function (item) {
-                    if (item.getAttribute('data-type') === itemType) {
-                        containerElement.appendChild(buildNotificationNode(item, itemType));
-                        hasMatchingItems = true;
-                    }
+                    containerElement.appendChild(createDropdownItemElement(item, itemType));
                 });
-
-                if (!hasMatchingItems) {
-                    containerElement.innerHTML = '<p class="text-muted small mb-0">' + emptyMessage + '</p>';
-                }
             })
             .catch(function () {
             });
@@ -237,7 +272,7 @@
         notificationBell.addEventListener('click', function (event) {
             event.stopPropagation();
             toggleTooltip(bellTooltip);
-            loadNotificationItemsByType('1', notificationContent, 'Brak powiadomień');
+            loadDropdownItems(1, notificationContent, 'Brak nowych powiadomień');
         });
     }
 
@@ -245,7 +280,7 @@
         weeklyReportIcon.addEventListener('click', function (event) {
             event.stopPropagation();
             toggleTooltip(reportTooltip);
-            loadNotificationItemsByType('2', reportContent, 'Brak dostępnych raportów');
+            loadDropdownItems(2, reportContent, 'Brak dostępnych raportów');
         });
     }
 
@@ -266,14 +301,14 @@
     if (markAllReadBtn) {
         markAllReadBtn.addEventListener('click', function (event) {
             event.preventDefault();
-            postJsonAction(endpoints.markRead, function () {
+            const separator = endpoints.markRead.includes('?') ? '&' : '?';
+            postJsonAction(endpoints.markRead + separator + 'type=1', function () {
                 if (transactionNotificationBadge) {
                     transactionNotificationBadge.style.display = 'none';
                 }
-                if (weeklyReportBadge) {
-                    weeklyReportBadge.classList.remove('active');
+                if (notificationContent) {
+                    notificationContent.innerHTML = '<p class="text-muted small mb-0">Brak nowych powiadomień</p>';
                 }
-                loadNotificationItemsByType('1', notificationContent, 'Brak powiadomień');
             });
         });
     }
@@ -286,7 +321,7 @@
                     weeklyReportBadge.classList.add('active');
                     weeklyReportBadge.textContent = '!';
                 }
-                loadNotificationItemsByType('2', reportContent, 'Brak dostępnych raportów');
+                loadDropdownItems(2, reportContent, 'Brak dostępnych raportów');
             });
         });
     }
